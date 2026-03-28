@@ -1,0 +1,1004 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Trading Interface - Shadow Algo</title>
+    
+    <!-- Import Map for LightweightCharts -->
+    <script type="importmap">
+    {
+        "imports": {
+            "lightweight-charts": "https://unpkg.com/lightweight-charts/dist/lightweight-charts.esm.production.js"
+        }
+    }
+    </script>
+    
+    <!-- Socket.IO for WebSocket communication -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    
+    <style>
+        :root {
+            --bg-color: #0f1115;
+            --panel-bg: #161a22;
+            --text-color: #e6e6e6;
+            --accent-color: #3b82f6;
+            --success-color: #10b981;
+            --danger-color: #ef4444;
+            --warning-color: #f59e0b;
+            --border-color: #2a2f3a;
+            --shadow-upper: #ff4d4d;
+            --shadow-lower: #4daf50;
+            --shadow-range: #f59e0b;
+            --buy-color: #22c55e;
+            --sell-color: #ef4444;
+            --open-color: #60a5fa;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Header with live price */
+        .header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 60px;
+            background: var(--panel-bg);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            z-index: 100;
+            backdrop-filter: blur(10px);
+        }
+
+        .symbol-info {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .symbol-name {
+            font-size: 24px;
+            font-weight: bold;
+            color: var(--text-color);
+        }
+
+        .price-display {
+            font-size: 20px;
+            font-family: 'Courier New', monospace;
+            padding: 8px 16px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            min-width: 120px;
+            text-align: center;
+        }
+
+        .price-up { color: var(--success-color); }
+        .price-down { color: var(--danger-color); }
+        .price-neutral { color: var(--text-color); }
+
+        .status-indicators {
+            display: flex;
+            gap: 15px;
+            font-size: 14px;
+        }
+
+        .indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--success-color);
+            box-shadow: 0 0 8px var(--success-color);
+        }
+
+        /* Main content area */
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 350px;
+            height: calc(100vh - 60px);
+            padding-top: 60px;
+        }
+
+        /* Chart area */
+        .chart-section {
+            position: relative;
+            background: var(--bg-color);
+            border-right: 1px solid var(--border-color);
+        }
+
+        #chart-container {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Chart controls overlay */
+        .chart-controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 10;
+        }
+
+        .control-row {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .btn {
+            padding: 8px 16px;
+            border: 1px solid var(--border-color);
+            background: #1f2430;
+            color: var(--text-color);
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 14px;
+        }
+
+        .btn:hover { background: #2a3040; border-color: var(--accent-color); }
+        .btn.primary { background: var(--accent-color); border-color: var(--accent-color); color: white; }
+        .btn.success { background: var(--success-color); border-color: var(--success-color); color: white; }
+        .btn.danger { background: var(--danger-color); border-color: var(--danger-color); color: white; }
+        .btn.warning { background: var(--warning-color); border-color: var(--warning-color); color: #1a1a1a; }
+
+        .trade-setup-panel {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.9);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            display: none;
+            z-index: 10;
+            min-width: 300px;
+        }
+
+        .setup-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 10px;
+        }
+
+        .setup-details {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .setup-item {
+            background: #1f2430;
+            padding: 8px;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+
+        .setup-item label { color: #888; display: block; font-size: 12px; }
+        .setup-item value { font-weight: bold; font-family: monospace; }
+
+        /* Table section */
+        .table-section {
+            background: var(--panel-bg);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .table-header {
+            padding: 15px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .table-container {
+            flex: 1;
+            overflow: auto;
+            padding: 0 15px 15px 15px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+
+        th {
+            text-align: left;
+            padding: 12px 8px;
+            border-bottom: 1px solid var(--border-color);
+            color: #888;
+            font-weight: 600;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        td {
+            padding: 12px 8px;
+            border-bottom: 1px solid var(--border-color);
+            font-family: monospace;
+        }
+
+        tr:hover { background: rgba(255, 255, 255, 0.05); }
+
+        .status-badge {
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .status-open { background: rgba(96, 165, 250, 0.2); color: var(--open-color); border: 1px solid var(--open-color); }
+        .status-closed { background: rgba(16, 185, 129, 0.2); color: var(--success-color); border: 1px solid var(--success-color); }
+        .status-pending { background: rgba(245, 158, 11, 0.2); color: var(--warning-color); border: 1px solid var(--warning-color); }
+
+        .type-badge {
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: bold;
+        }
+
+        .type-buy { background: rgba(34, 197, 94, 0.2); color: var(--buy-color); border: 1px solid var(--buy-color); }
+        .type-sell { background: rgba(239, 68, 68, 0.2); color: var(--sell-color); border: 1px solid var(--sell-color); }
+
+        .pnl-profit { color: var(--success-color); }
+        .pnl-loss { color: var(--danger-color); }
+
+        /* Drag handle styles */
+        .drag-handle {
+            cursor: grab;
+            user-select: none;
+        }
+
+        .drag-handle:active {
+            cursor: grabbing;
+        }
+
+        .hidden { display: none !important; }
+
+        /* Loading overlay */
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid var(--border-color);
+            border-top: 4px solid var(--accent-color);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Responsive design */
+        @media (max-width: 1000px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+            .table-section {
+                height: 40vh;
+                border-top: 1px solid var(--border-color);
+                border-right: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Header with live price updates -->
+    <div class="header">
+        <div class="symbol-info">
+            <div class="symbol-name" id="symbol-display">AAPL</div>
+            <div class="price-display" id="curr-price">$0.00</div>
+        </div>
+        <div class="status-indicators">
+            <div class="indicator">
+                <div class="dot" id="connection-status"></div>
+                <span>WebSocket</span>
+            </div>
+            <div class="indicator">
+                <span id="position-status">Position: None</span>
+            </div>
+            <div class="indicator">
+                <span id="equity-status">Equity: $0.00</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main content -->
+    <div class="main-content">
+        <!-- Chart Section -->
+        <div class="chart-section">
+            <div id="chart-container"></div>
+            
+            <!-- Chart Controls -->
+            <div class="chart-controls">
+                <div class="control-row">
+                    <button class="btn primary" onclick="loadData()">Load Data</button>
+                    <button class="btn" onclick="play()">▶ Play</button>
+                    <button class="btn" onclick="pause()">⏸ Pause</button>
+                    <button class="btn danger" onclick="stop()">⏹ Stop</button>
+                </div>
+                <div class="control-row">
+                    <button class="btn warning" onclick="showBuySetup()">BUY SETUP</button>
+                    <button class="btn danger" onclick="resetSetup()">Reset Setup</button>
+                    <button class="btn success" onclick="confirmOrder()">Confirm Order</button>
+                </div>
+                <div class="control-row">
+                    <span style="font-size: 12px; color: #888;">Speed:</span>
+                    <button class="btn" onclick="setSpeed(0.5)">0.5x</button>
+                    <button class="btn" onclick="setSpeed(1)">1x</button>
+                    <button class="btn" onclick="setSpeed(2)">2x</button>
+                    <button class="btn" onclick="setSpeed(5)">5x</button>
+                </div>
+            </div>
+
+            <!-- Trade Setup Panel (Draggable) -->
+            <div class="trade-setup-panel" id="trade-setup-panel">
+                <div class="setup-header">
+                    <h4 style="margin: 0; color: var(--text-color);">Trade Setup</h4>
+                    <button class="btn danger" onclick="hideSetup()" style="padding: 4px 8px; font-size: 12px;">×</button>
+                </div>
+                <div class="setup-details">
+                    <div class="setup-item">
+                        <label>Entry Price</label>
+                        <value id="setup-entry">$0.00</value>
+                    </div>
+                    <div class="setup-item">
+                        <label>Stop Loss</label>
+                        <value id="setup-sl">$0.00</value>
+                    </div>
+                    <div class="setup-item">
+                        <label>Take Profit</label>
+                        <value id="setup-tp">$0.00</value>
+                    </div>
+                    <div class="setup-item">
+                        <label>Position Type</label>
+                        <value id="setup-type">None</value>
+                    </div>
+                    <div class="setup-item">
+                        <label>Risk/Reward</label>
+                        <value id="setup-rr">0.0</value>
+                    </div>
+                    <div class="setup-item">
+                        <label>Confidence</label>
+                        <value id="setup-confidence">0%</value>
+                    </div>
+                </div>
+                <div class="control-row">
+                    <span style="font-size: 12px; color: #888;">Drag red line to adjust SL & Lot</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table Section -->
+        <div class="table-section">
+            <div class="table-header">
+                <h3>Trade History</h3>
+                <div style="display: flex; gap: 10px;">
+                    <span class="indicator">Total Trades: <span id="total-trades">0</span></span>
+                    <span class="indicator">Win Rate: <span id="win-rate">0%</span></span>
+                </div>
+            </div>
+            <div class="table-container">
+                <table id="trade-table">
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Type</th>
+                            <th>Status</th>
+                            <th>Entry</th>
+                            <th>SL</th>
+                            <th>TP</th>
+                            <th>Current P&L</th>
+                            <th>Exit Price</th>
+                            <th>Total P&L</th>
+                        </tr>
+                    </thead>
+                    <tbody id="trade-table-body">
+                        <!-- Table rows will be populated by JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div class="loading-overlay hidden" id="loading-overlay">
+        <div class="spinner"></div>
+    </div>
+
+    <script type="module">
+        import * as LightweightCharts from 'lightweight-charts';
+
+        // Global variables
+        let chart = null;
+        let candleSeries = null;
+        let volumeSeries = null;
+        let shadowLines = [];
+        let tradeLines = [];
+        let currentSetup = null;
+        let isDragging = false;
+        let dragLine = null;
+        let dragOffset = 0;
+        
+        let chartData = [];
+        let currentBarIndex = 0;
+        let isPlaying = false;
+        let playbackSpeed = 1;
+        
+        let accountState = {
+            equity: 10000,
+            riskPerTrade: 0.01,
+            currentPosition: 'NONE',
+            positionSize: 0
+        };
+
+        let tradeHistory = [];
+        
+        // Initialize chart
+        function initChart() {
+            const container = document.getElementById('chart-container');
+            chart = LightweightCharts.createChart(container, {
+                layout: {
+                    backgroundColor: '#0f1115',
+                    textColor: '#e6e6e6'
+                },
+                grid: {
+                    vertLines: { color: '#2a2f3a' },
+                    horzLines: { color: '#2a2f3a' }
+                },
+                crosshair: {
+                    mode: LightweightCharts.CrosshairMode.Normal,
+                },
+                rightPriceScale: {
+                    borderColor: '#2a2f3a',
+                },
+                timeScale: {
+                    borderColor: '#2a2f3a',
+                }
+            });
+
+            candleSeries = chart.addCandlestickSeries({
+                upColor: '#22c55e',
+                downColor: '#ef4444',
+                borderVisible: false,
+                wickUpColor: '#22c55e',
+                wickDownColor: '#ef4444',
+            });
+
+            volumeSeries = chart.addHistogramSeries({
+                color: '#3b82f6',
+                priceFormat: { type: 'volume' },
+                priceScaleId: '',
+                scaleMargins: { top: 0.8, bottom: 0 },
+            });
+
+            // Add event listeners for drag functionality
+            setupDragEvents();
+        }
+
+        // Setup drag events for trade lines
+        function setupDragEvents() {
+            chart.subscribeCrosshairMove((param) => {
+                if (isDragging && dragLine) {
+                    const price = param?.seriesPrices?.get(candleSeries);
+                    if (price) {
+                        updateDragLine(price);
+                    }
+                }
+            });
+        }
+
+        // Show BUY SETUP panel and create draggable line
+        function showBuySetup() {
+            const currentPrice = getCurrentPrice();
+            if (!currentPrice) return;
+
+            // Create red line for setup
+            dragLine = candleSeries.createPriceLine({
+                price: currentPrice,
+                color: '#ef4444',
+                lineWidth: 2,
+                lineStyle: LightweightCharts.LineStyle.Solid,
+                axisLabelVisible: true,
+                title: 'Setup Line (Drag to adjust)',
+            });
+
+            // Make it draggable
+            dragLine.title = 'Drag me!';
+            
+            // Show setup panel
+            const panel = document.getElementById('trade-setup-panel');
+            panel.style.display = 'block';
+            
+            // Update setup values
+            updateSetupValues(currentPrice);
+            
+            // Add drag handle class
+            const priceAxisWidget = chart.priceScale('right').axisWidget();
+            // Note: LightweightCharts doesn't have built-in drag support, 
+            // so we'll implement custom drag logic
+        }
+
+        // Update setup values based on current line position
+        function updateSetupValues(entryPrice) {
+            const sl = entryPrice * 0.995; // 0.5% below
+            const tp = entryPrice * 1.01;  // 1% above (2:1 RR)
+            
+            document.getElementById('setup-entry').textContent = `$${entryPrice.toFixed(2)}`;
+            document.getElementById('setup-sl').textContent = `$${sl.toFixed(2)}`;
+            document.getElementById('setup-tp').textContent = `$${tp.toFixed(2)}`;
+            document.getElementById('setup-type').textContent = 'BUY';
+            document.getElementById('setup-rr').textContent = '2.0';
+            document.getElementById('setup-confidence').textContent = '85%';
+            
+            currentSetup = {
+                entryPrice,
+                stopLoss: sl,
+                takeProfit: tp,
+                type: 'BUY',
+                riskReward: 2.0,
+                confidence: 0.85
+            };
+        }
+
+        // Update drag line position
+        function updateDragLine(newPrice) {
+            if (dragLine) {
+                dragLine.price = newPrice;
+                updateSetupValues(newPrice);
+            }
+        }
+
+        // Hide setup and remove line
+        function hideSetup() {
+            if (dragLine) {
+                candleSeries.removePriceLine(dragLine);
+                dragLine = null;
+            }
+            document.getElementById('trade-setup-panel').style.display = 'none';
+            currentSetup = null;
+        }
+
+        // Reset setup
+        function resetSetup() {
+            hideSetup();
+        }
+
+        // Confirm order (place trade)
+        function confirmOrder() {
+            if (!currentSetup) {
+                alert('No setup active. Click BUY SETUP first.');
+                return;
+            }
+
+            // Place trade logic
+            const trade = {
+                id: Date.now(),
+                timestamp: new Date(),
+                type: currentSetup.type,
+                status: 'OPEN',
+                entryPrice: currentSetup.entryPrice,
+                stopLoss: currentSetup.stopLoss,
+                takeProfit: currentSetup.takeProfit,
+                positionSize: calculatePositionSize(currentSetup.entryPrice, currentSetup.stopLoss),
+                pnl: 0,
+                exitPrice: null,
+                totalPnl: 0
+            };
+
+            tradeHistory.unshift(trade);
+            updateTradeTable();
+            hideSetup();
+            
+            // Update account state
+            accountState.currentPosition = currentSetup.type === 'BUY' ? 'LONG' : 'SHORT';
+            accountState.positionSize = trade.positionSize;
+            
+            updateHeader();
+            
+            alert(`Trade confirmed: ${currentSetup.type} at $${currentSetup.entryPrice.toFixed(2)}`);
+        }
+
+        // Calculate position size based on risk management
+        function calculatePositionSize(entryPrice, stopLoss) {
+            const riskPerTradeAmount = accountState.equity * accountState.riskPerTrade;
+            const riskPerUnit = Math.abs(entryPrice - stopLoss);
+            
+            if (riskPerUnit === 0) return 0;
+            
+            return riskPerTradeAmount / riskPerUnit;
+        }
+
+        // Load data from server
+        async function loadData() {
+            showLoading(true);
+            const symbol = document.getElementById('symbol-display').textContent;
+            
+            try {
+                const response = await fetch('/api/load_shadow_data', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        symbol: symbol,
+                        timeframe: '1d',
+                        days: 90,
+                        initial_equity: accountState.equity,
+                        risk_per_trade: accountState.riskPerTrade
+                    })
+                });
+
+                const data = await response.json();
+                
+                if (response.ok) {
+                    chartData = data;
+                    currentBarIndex = 0;
+                    isPlaying = false;
+                    
+                    // Initialize chart if not done
+                    if (!chart) initChart();
+                    
+                    updateHeader();
+                    await nextBar();
+                } else {
+                    alert(`Error: ${data.error}`);
+                }
+            } catch (error) {
+                console.error('Error loading data:', error);
+                alert('Failed to load data');
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        // Process next bar
+        async function nextBar() {
+            if (!chartData || currentBarIndex >= (chartData.total_bars || 0) - 1) {
+                pause();
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/next_bar', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({})
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    currentBarIndex = result.current_bar - 1;
+                    
+                    // Update account status
+                    updateAccountState(result.account_state);
+                    
+                    // Check for trade exit
+                    if (result.exit_result) {
+                        handleTradeExit(result.exit_result);
+                    }
+                    
+                    // Update chart with current data
+                    updateChartDisplay();
+                }
+            } catch (error) {
+                console.error('Error processing next bar:', error);
+            }
+        }
+
+        // Update chart display with current data
+        function updateChartDisplay() {
+            if (!chartData || !chartData.success) return;
+            
+            // Get current bar data
+            const currentBar = chartData[currentBarIndex];
+            if (!currentBar) return;
+            
+            // Update current price in header
+            const priceEl = document.getElementById('curr-price');
+            const newPrice = currentBar.Close;
+            const prevPrice = parseFloat(priceEl.textContent.replace('$', ''));
+            
+            priceEl.textContent = `$${newPrice.toFixed(2)}`;
+            
+            // Add animation class for price change
+            priceEl.classList.remove('price-up', 'price-down', 'price-neutral');
+            if (newPrice > prevPrice) {
+                priceEl.classList.add('price-up');
+            } else if (newPrice < prevPrice) {
+                priceEl.classList.add('price-down');
+            } else {
+                priceEl.classList.add('price-neutral');
+            }
+        }
+
+        // Handle trade exit
+        function handleTradeExit(exitResult) {
+            // Find the open trade and update it
+            const openTrade = tradeHistory.find(t => t.status === 'OPEN');
+            if (openTrade) {
+                openTrade.status = 'CLOSED';
+                openTrade.exitPrice = exitResult.exit_price;
+                openTrade.totalPnl = exitResult.pnl;
+                openTrade.pnl = exitResult.pnl;
+                
+                // Update account equity
+                accountState.equity += exitResult.pnl;
+                accountState.currentPosition = 'NONE';
+                accountState.positionSize = 0;
+                
+                updateTradeTable();
+                updateHeader();
+                
+                // Show exit marker on chart
+                showExitMarker(exitResult.exit_price, exitResult.exit_type);
+                
+                alert(`Trade exited: ${exitResult.exit_type} at $${exitResult.exit_price.toFixed(2)}, P&L: $${exitResult.pnl.toFixed(2)}`);
+            }
+        }
+
+        // Show exit marker on chart
+        function showExitMarker(price, exitType) {
+            const color = exitType === 'TAKE_PROFIT' ? '#10b981' : '#ef4444';
+            const icon = exitType === 'TAKE_PROFIT' ? '▲' : '▼';
+            
+            const marker = {
+                time: getCurrentTime(),
+                position: LightweightCharts.PriceScalePosition.AboveBar,
+                color: color,
+                shape: 'circle',
+                text: `${icon} ${exitType}`,
+            };
+            
+            candleSeries.setMarkers([marker]);
+        }
+
+        // Update trade table
+        function updateTradeTable() {
+            const tbody = document.getElementById('trade-table-body');
+            tbody.innerHTML = '';
+            
+            tradeHistory.forEach(trade => {
+                const row = document.createElement('tr');
+                
+                const timeCell = document.createElement('td');
+                timeCell.textContent = trade.timestamp.toLocaleTimeString();
+                
+                const typeCell = document.createElement('td');
+                const typeBadge = document.createElement('span');
+                typeBadge.className = `type-badge ${trade.type === 'BUY' ? 'type-buy' : 'type-sell'}`;
+                typeBadge.textContent = trade.type;
+                typeCell.appendChild(typeBadge);
+                
+                const statusCell = document.createElement('td');
+                const statusBadge = document.createElement('span');
+                statusBadge.className = `status-badge status-${trade.status.toLowerCase()}`;
+                statusBadge.textContent = trade.status;
+                statusCell.appendChild(statusBadge);
+                
+                const entryCell = document.createElement('td');
+                entryCell.textContent = `$${trade.entryPrice.toFixed(2)}`;
+                
+                const slCell = document.createElement('td');
+                slCell.textContent = `$${trade.stopLoss.toFixed(2)}`;
+                
+                const tpCell = document.createElement('td');
+                tpCell.textContent = `$${trade.takeProfit.toFixed(2)}`;
+                
+                const pnlCell = document.createElement('td');
+                pnlCell.className = trade.pnl >= 0 ? 'pnl-profit' : 'pnl-loss';
+                pnlCell.textContent = `$${trade.pnl.toFixed(2)}`;
+                
+                const exitCell = document.createElement('td');
+                exitCell.textContent = trade.exitPrice ? `$${trade.exitPrice.toFixed(2)}` : '--';
+                
+                const totalPnlCell = document.createElement('td');
+                totalPnlCell.className = trade.totalPnl >= 0 ? 'pnl-profit' : 'pnl-loss';
+                totalPnlCell.textContent = `$${trade.totalPnl.toFixed(2)}`;
+                
+                row.appendChild(timeCell);
+                row.appendChild(typeCell);
+                row.appendChild(statusCell);
+                row.appendChild(entryCell);
+                row.appendChild(slCell);
+                row.appendChild(tpCell);
+                row.appendChild(pnlCell);
+                row.appendChild(exitCell);
+                row.appendChild(totalPnlCell);
+                
+                tbody.appendChild(row);
+            });
+            
+            // Update summary
+            updateSummary();
+        }
+
+        // Update summary statistics
+        function updateSummary() {
+            const totalTrades = tradeHistory.length;
+            const closedTrades = tradeHistory.filter(t => t.status === 'CLOSED');
+            const winningTrades = closedTrades.filter(t => t.totalPnl > 0);
+            const winRate = totalTrades > 0 ? (winningTrades.length / closedTrades.length) * 100 : 0;
+            
+            document.getElementById('total-trades').textContent = totalTrades;
+            document.getElementById('win-rate').textContent = `${winRate.toFixed(1)}%`;
+        }
+
+        // Update account state in header
+        function updateAccountState(account) {
+            if (account) {
+                accountState.equity = account.equity;
+                accountState.currentPosition = account.current_position;
+                accountState.positionSize = account.position_size;
+            }
+            updateHeader();
+        }
+
+        // Update header information
+        function updateHeader() {
+            document.getElementById('equity-status').textContent = `Equity: $${accountState.equity.toFixed(2)}`;
+            document.getElementById('position-status').textContent = `Position: ${accountState.currentPosition}`;
+        }
+
+        // Playback controls
+        function play() {
+            isPlaying = true;
+            updatePlayStatus();
+        }
+
+        function pause() {
+            isPlaying = false;
+            updatePlayStatus();
+        }
+
+        function stop() {
+            isPlaying = false;
+            currentBarIndex = 0;
+            updatePlayStatus();
+        }
+
+        function setSpeed(speed) {
+            playbackSpeed = speed;
+        }
+
+        function updatePlayStatus() {
+            const dot = document.getElementById('connection-status');
+            dot.style.background = isPlaying ? 'var(--success-color)' : '#666';
+            dot.style.boxShadow = isPlaying ? '0 0 8px var(--success-color)' : 'none';
+        }
+
+        // Helper functions
+        function getCurrentPrice() {
+            // Get current price from chart or last data point
+            if (chartData && chartData.length > currentBarIndex) {
+                return chartData[currentBarIndex].Close;
+            }
+            return null;
+        }
+
+        function getCurrentTime() {
+            if (chartData && chartData.length > currentBarIndex) {
+                return chartData[currentBarIndex].Date;
+            }
+            return new Date();
+        }
+
+        function showLoading(show) {
+            const overlay = document.getElementById('loading-overlay');
+            if (show) {
+                overlay.classList.remove('hidden');
+            } else {
+                overlay.classList.add('hidden');
+            }
+        }
+
+        // WebSocket connection for live updates
+        const socket = io();
+
+        socket.on('connect', () => {
+            document.getElementById('connection-status').style.background = 'var(--success-color)';
+            document.getElementById('connection-status').style.boxShadow = '0 0 8px var(--success-color)';
+        });
+
+        socket.on('disconnect', () => {
+            document.getElementById('connection-status').style.background = '#666';
+            document.getElementById('connection-status').style.boxShadow = 'none';
+        });
+
+        socket.on('price_update', (data) => {
+            // Update current price in header
+            const priceEl = document.getElementById('curr-price');
+            const prevPrice = parseFloat(priceEl.textContent.replace('$', ''));
+            const newPrice = data.price;
+            
+            priceEl.textContent = `$${newPrice.toFixed(2)}`;
+            
+            // Add animation class for price change
+            priceEl.classList.remove('price-up', 'price-down', 'price-neutral');
+            if (newPrice > prevPrice) {
+                priceEl.classList.add('price-up');
+            } else if (newPrice < prevPrice) {
+                priceEl.classList.add('price-down');
+            } else {
+                priceEl.classList.add('price-neutral');
+            }
+        });
+
+        socket.on('trade_update', (data) => {
+            // Update trade table with new trade data
+            updateTradeTable();
+        });
+
+        // Initialize on load
+        window.onload = function() {
+            initChart();
+            updateHeader();
+        };
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            if (chart) {
+                chart.applyOptions({
+                    width: document.getElementById('chart-container').clientWidth,
+                    height: document.getElementById('chart-container').clientHeight
+                });
+            }
+        });
+    </script>
+</body>
+</html>
